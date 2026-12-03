@@ -1,0 +1,42 @@
+FICHE D'ÉTAT : DM Deep Learning, CNN sur EuroSAT
+(Environnement : VS Code, Windows, kernel .pytorch-env, Python 3.14)
+
+RÈGLES DE RÉPONSE
+- Ne pas donner le code de la réponse (sauf correction de bug ou TensorBoard) : m'aiguiller avec les commandes.
+- Pour chaque commande : lister les paramètres + un exemple de 2-3 lignes décorrélé de mon DM.
+- Si j'écris « J'ai envie de tricher et c'est mal » : donner la correction codée, pour la question posée seulement.
+
+ÉTAPES FAITES (Section 1 : Données et préparation)
+1. Imports : torch, matplotlib.pyplot as plt, train_test_split (sklearn), datasets et transforms (torchvision)
+2. Chargement EuroSAT (27 000 images RGB 64x64, 10 classes), root="data"
+3. Split stratifié 70/10/20 (random_state=0) : 19440 / 2160 / 5400
+4. Subset + DataLoader (batch_size=64, shuffle=True sur le train seulement)
+5. Normalisation mean/std par canal, calculée sur le train, injectée via ds.transform
+6. Vérification mean/std sur un batch (valeurs ≈ 0/1, bruit normal) + affichage d'une image dé-normalisée
+
+EN COURS / À FAIRE (Section 2 en cours)
+- Définir device (cuda/cpu) et déplacer modèle + batchs
+- Option : précalcul des tenseurs (TensorDataset) pour la vitesse
+- Seeds (torch.manual_seed)
+- Baseline CNN, boucle d'entraînement (early stopping sur la validation, test réservé à la fin)
+- Pré-entraînés (stats ImageNet + redimensionnement) : gelé vs fine-tuning, taille d'échantillon (optionnel)
+- Probing (hooks), interprétabilité (saillance/CAM), analyses, option HuggingFace
+
+VARIABLES
+- ds : datasets.EuroSAT (transform = Compose[ToTensor, Normalize(mean, std)]), partagé par les 3 Subset
+- ds.class_to_idx (dict nom->indice), ds.classes (liste des noms), ds.targets (liste des labels)
+- transform : transforms.ToTensor() initial (remplacé ensuite par ds.transform)
+- Y : tensor (27000,) des labels
+- train_val, y_tv : indices et labels du train+val (80 %)
+- idx_train, idx_val, idx_test : listes d'indices (19440 / 2160 / 5400)
+- y_train, y_val, y_test : labels des splits
+- sub_train, sub_val, sub_test : torch.utils.data.Subset(ds, idx_...)
+- loader_train, loader_val, loader_test : DataLoader (batch 64 ; shuffle seulement pour le train)
+- train_b, y_train_b, val_b, y_val_b, test_b, y_test_b : premiers batchs (extraits AVANT la normalisation, périmés)
+- imgs_train : tensor (19440, 3, 64, 64), NON normalisé (≈ 950 Mo, à supprimer)
+- mean, std : tensors (3,) = [0.3450, 0.3807, 0.4081] et [0.2033, 0.1374, 0.1159]
+- x, y, im, im_show : variables temporaires de vérification/affichage
+
+POINTS DE VIGILANCE
+- Normalisation actuelle = stats EuroSAT ; les pré-entraînés demanderont les stats ImageNet
+- ds unique partagé : data augmentation à prévoir séparément pour le train
