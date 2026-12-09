@@ -1,42 +1,89 @@
 FICHE D'ÉTAT : DM Deep Learning, CNN sur EuroSAT
-(Environnement : VS Code, Windows, kernel .pytorch-env, Python 3.14)
+(Environnement : VS Code, Windows, kernel .pytorch-env, Python 3.14 ; device = CPU, ≈ 17-20 s/epoch pour CNN_1, ≈ 21 s pour CNN_2/CNN_3)
+Fichier de travail : DM_v1.ipynb
 
 RÈGLES DE RÉPONSE
 - Ne pas donner le code de la réponse (sauf correction de bug ou TensorBoard) : m'aiguiller avec les commandes.
 - Pour chaque commande : lister les paramètres + un exemple de 2-3 lignes décorrélé de mon DM.
-- Si j'écris « J'ai envie de tricher et c'est mal » : donner la correction codée, pour la question posée seulement.
+- Si j'écris « J'ai envie de tricher et c'est mal » : donner la correction codée, pour la question posée seulement, en reprenant mon style et mes noms de variables.
 
-ÉTAPES FAITES (Section 1 : Données et préparation)
-1. Imports : torch, matplotlib.pyplot as plt, train_test_split (sklearn), datasets et transforms (torchvision)
-2. Chargement EuroSAT (27 000 images RGB 64x64, 10 classes), root="data"
-3. Split stratifié 70/10/20 (random_state=0) : 19440 / 2160 / 5400
-4. Subset + DataLoader (batch_size=64, shuffle=True sur le train seulement)
-5. Normalisation mean/std par canal, calculée sur le train, injectée via ds.transform
-6. Vérification mean/std sur un batch (valeurs ≈ 0/1, bruit normal) + affichage d'une image dé-normalisée
+PLAN DU NOTEBOOK (8 sections, cf. consigne.md)
+1 Données et préparation | 2 Premier CNN (baseline) | 3 Optimisation du CNN | 4 Taille d'apprentissage (optionnel)
+5 Probing / saillance / CAM | 6 Pré-entraînés ImageNet (gelé vs fine-tuning partiel vs total) | 7 Option HuggingFace | 8 Conclusion + tableau récapitulatif
 
-EN COURS / À FAIRE (Section 2 en cours)
-- Définir device (cuda/cpu) et déplacer modèle + batchs
-- Option : précalcul des tenseurs (TensorDataset) pour la vitesse
-- Seeds (torch.manual_seed)
-- Baseline CNN, boucle d'entraînement (early stopping sur la validation, test réservé à la fin)
-- Pré-entraînés (stats ImageNet + redimensionnement) : gelé vs fine-tuning, taille d'échantillon (optionnel)
-- Probing (hooks), interprétabilité (saillance/CAM), analyses, option HuggingFace
+ÉTAPES FAITES
+Section 1 : Données et préparation (terminée)
+1. Imports : copy, plt, np, pd, seaborn (sns), torch, nn, optim, SummaryWriter, tqdm, datasets/transforms, train_test_split, classification_report, confusion_matrix, f1_score
+2. torch.manual_seed(0) en début de notebook ; device = cpu ; TB_PATH = "./logs/module2"
+3. Chargement EuroSAT (27 000 images RGB 64x64, 10 classes), root="data"
+4. Split stratifié 70/10/20 (random_state=0) : 19440 / 2160 / 5400
+5. Subset + DataLoader (batch_size=64, shuffle=True sur le train seulement)
+6. Normalisation mean/std par canal calculée sur le train, injectée via ds.transform ; vérification sur un batch (≈ 0/1) + affichage d'une image dé-normalisée
+7. Fonctions utiles : dict_resultat (tableau récapitulatif des modèles), evaluate_model (macro-F1, classification report, matrice de confusion)
+
+Section 2 : Baseline CNN_1 (terminée, analyse écrite à compléter)
+8. CNN_1 : 3 blocs conv(3x3, padding 1)+ReLU+MaxPool (16/32/64 canaux, Xavier) puis Flatten + Linear(64*8*8 -> 10) ; attributs .features, .classifier, .name
+9. Fonctions accuracy, evaluate (loss/acc sur un loader), train (Adam, CrossEntropy, TensorBoard, early stopping sur val acc, rechargement des meilleurs poids, retourne history + best_acc)
+10. Baseline entraînée (lr=1e-3, patience=5, arrêt à l'epoch 14, meilleure epoch 9) : val acc 0.895 ; test acc 0.881 ; macro-F1 0.876
+11. Courbes train vs val + ligne du meilleur epoch (surapprentissage modéré) ; matrice de confusion commentée (HerbaceousVegetation/cultures, Highway/River) ; ligne ajoutée au tableau via dict_resultat('CNN base', ...)
+
+Section 3 : Optimisation du CNN
+12. a. Learning rate : deux grilles [1e-2…1e-5] puis [6e-3…6e-4], seed fixée avant chaque modèle, graphiques 2x2 + tableau df ; lr retenu = 1e-3 (commenté dans une cellule markdown)
+13. b. Data augmentation (terminée, analyse comparative écrite à faire) : un seul changement à la fois, lr=1e-3, patience=5, 30 epochs max, entraînement sur le train augmenté seulement (val/test sur ds non augmenté ; vérification ds_aug.targets == ds.targets faite)
+   - aug (RandomChoice de rotations 0/90/180/270° + 2 RandomHorizontalFlip(p=0.7)) : val 0.945 (epoch 28/30, pas d'early stopping) ; test 0.942 ; F1 0.940, MEILLEUR MODÈLE ACTUEL
+   - aug2 (RandomErasing p=0.5, scale 0.02-0.2) : val 0.906 ; test 0.894 ; F1 0.890
+   - aug3 (RandomResizedCrop size=64, scale 0.6-1.0) : val 0.906 ; test 0.908 ; F1 0.906
+14. c. BatchNorm (terminée, commentaire court écrit, à reformuler pour le rendu) : CNN_2 (BatchNorm2d après chaque conv, bias=False, entraîné sur loader_train_augm, seed 0) : val 0.940 ; test 0.934 ; F1 0.932 ; ≈ 21 s/epoch contre 17 s ; conclusion = pas de gain mesurable (écart < marge ±0,7 pt), plus lent ; à tester avec lr plus élevé ou modèle plus profond (non exploré)
+15. d. Dropout (terminée, commentaire court écrit) : CNN_3 (Dropout p=0.3 avant le Linear, train augmenté, seed 0) : val 0.940 ; test 0.936 ; F1 0.934 ; pas d'amélioration
+
+EN COURS / À FAIRE
+- 3.e Weight decay (OPTIONNEL, PAS ENCORE FAIT) : nécessite d'ajouter weight_decay à train (AdamW) ; grille ex. [1e-3, 1e-2, 1e-1] sur loader_train_augm ; peut être sauté, à mentionner comme piste non explorée
+- Schedulers, profondeur/largeur, changement d'optimiseur : NON explorés (à citer en conclusion comme pistes)
+- Décision à acter : meilleur CNN = CNN_1 + aug (choix sur la val ; aucune variante BN/dropout ne dépasse 0.945)
+- Compléter les analyses écrites : cellule « Analyse à faire » sous les courbes de la baseline, cellule « Analyse de comparaison des modèles à faire » (augmentations), remarques BN/dropout à rédiger proprement
+- Section 4 (optionnel) : fractions du train (100 %, 50 %, 10 %, 5 %, 1 %) pour la baseline (et au minimum 100/10/1 %) et un pré-entraîné
+- Section 5 : probing (hooks sur plusieurs couches, sondes linéaires sur activations gelées, accuracy selon la profondeur) + saillance/CAM (bien et mal classés) ; s'appuyer sur .features
+- Section 6 (PRIORITAIRE) : 1 à 2 modèles ImageNet légers (ResNet18, MobileNet), tête 1000 -> 10 faite par moi : gelé vs fine-tuning partiel vs total ; stats ImageNet + redimensionnement ; attention aux BatchNorm (model.train()/eval(), running stats ImageNet) ; comparer précision, temps, convergence, gap de domaine ; lancer tôt un premier essai pour mesurer le temps CPU
+- Section 7 (option) : modèles HuggingFace déjà entraînés sur EuroSAT comme borne haute
+- Section 8 : tableau récapitulatif et conclusion
 
 VARIABLES
-- ds : datasets.EuroSAT (transform = Compose[ToTensor, Normalize(mean, std)]), partagé par les 3 Subset
-- ds.class_to_idx (dict nom->indice), ds.classes (liste des noms), ds.targets (liste des labels)
-- transform : transforms.ToTensor() initial (remplacé ensuite par ds.transform)
+Données
+- ds : datasets.EuroSAT (transform = Compose[ToTensor, Normalize(mean, std)]), partagé par sub_train/sub_val/sub_test
+- ds.class_to_idx, ds.classes, class_name (= ds.classes), ds.targets
 - Y : tensor (27000,) des labels
 - train_val, y_tv : indices et labels du train+val (80 %)
-- idx_train, idx_val, idx_test : listes d'indices (19440 / 2160 / 5400)
-- y_train, y_val, y_test : labels des splits
-- sub_train, sub_val, sub_test : torch.utils.data.Subset(ds, idx_...)
-- loader_train, loader_val, loader_test : DataLoader (batch 64 ; shuffle seulement pour le train)
-- train_b, y_train_b, val_b, y_val_b, test_b, y_test_b : premiers batchs (extraits AVANT la normalisation, périmés)
-- imgs_train : tensor (19440, 3, 64, 64), NON normalisé (≈ 950 Mo, à supprimer)
+- idx_train, idx_val, idx_test ; y_train, y_val, y_test
+- sub_train, sub_val, sub_test ; loader_train, loader_val, loader_test (batch 64 ; shuffle seulement pour le train)
 - mean, std : tensors (3,) = [0.3450, 0.3807, 0.4081] et [0.2033, 0.1374, 0.1159]
-- x, y, im, im_show : variables temporaires de vérification/affichage
+- transform : ToTensor() initial (remplacé par ds.transform)
+Data augmentation
+- aug, aug2, aug3 : Compose d'augmentation (rotations+flips / RandomErasing / RandomResizedCrop)
+- ds_augm, ds_augm_2, ds_augm_3 : objets EuroSAT avec ces transforms (mêmes targets que ds)
+- sub_train_augm, sub_train_augm_2, sub_train_augm_3 ; loader_train_augm, loader_train_augm_2, loader_train_augm_3 (train seulement, idx_train)
+Modèles et résultats
+- CNN_base : baseline entraînée ; history_loss_acc_CNNbase ; val_acc_CNNbase (0.8949) ; test_loss_CNNbase, test_acc_CNNbase (0.8809) ; macro_f1_CNNbase (0.876), cm_CNNbase
+- CNN_augm : history_loss_acc_CNN_augm, val_acc_CNN_augm (0.9454), test_loss_CNN_augm, test_acc_CNN_augm (0.9420), macro_f1_CNN_augm, cm_CNN_augm
+- CNN_augm_2 (Erasing) : history_loss_acc_CNN_augm_2, val_acc_CNN_augm_2 (0.9060), test_acc_CNN_augm_2 (0.8944), macro_f1_CNN_augm_2, cm_CNN_augm_2
+- CNN_augm_3 (RandomResizedCrop) : history_loss_acc_CNN_augm_3, val_acc_CNN_augm_3 (0.9060), test_acc_CNN_augm_3 (0.9080), macro_f1_CNN_augm_3, cm_CNN_augm_3
+- CNN_bn (CNN_2) : history_loss_acc_CNN_bn, val_acc_CNN_bn (0.9398), test_loss_CNN_bn, test_acc_CNN_bn (0.9341), macro_f1_CNN_bn, cm_CNN_bn
+- CNN_drop (CNN_3) : history_loss_acc_CNN_drop, val_acc_CNN_drop (0.9403), test_loss_CNN_drop, test_acc_CNN_drop (0.9356), macro_f1_CNN_drop, cm_CNN_drop
+- resultats : liste globale alimentée par dict_resultat (lignes : CNN base, + data-augmentation, + (Erasing), + (RandomResizedCrop), + BatchNorm, + Dropout)
+- Lr_list, resultat_lr ; Lr_list_2, resultat_lr_2 ; tous_resultats, lignes, df : grilles de lr
+Fonctions
+- CNN_1, CNN_2 (BatchNorm), CNN_3 (Dropout, arg p), accuracy, evaluate, train (SANS weight_decay pour l'instant), dict_resultat, evaluate_model
+Temporaires (réutilisables/écrasables)
+- x, y, im, im_show, h, epochs, best_epoch, fig, axes, couleurs, CNN_lr, history, val_acc, lr, name, best_val_acc, best_ep
+
+VARIABLES SUPPRIMÉES / PÉRIMÉES
+- imgs_train : supprimée (del), ne plus l'utiliser
+- train_b, y_train_b, val_b, y_val_b, test_b, y_test_b : premiers batchs extraits AVANT la normalisation, périmés (le test ne doit pas servir à décider)
 
 POINTS DE VIGILANCE
+- device = CPU : entraînements longs (9-10 min pour 30 epochs sur CNN) ; prévoir pire pour les pré-entraînés (redimensionnement) ; modèles légers, petite résolution, éventuellement GPU externe
 - Normalisation actuelle = stats EuroSAT ; les pré-entraînés demanderont les stats ImageNet
-- ds unique partagé : data augmentation à prévoir séparément pour le train
+- Augmentation : train seulement ; ordre Compose : augmentations (PIL), ToTensor, (RandomErasing sur tenseur), Normalize ; ne pas précalculer en TensorDataset
+- Choix des hyperparamètres sur la validation uniquement ; test réservé à l'évaluation de chaque modèle finaliste
+- Comparer une variante à la fois (même seed, lr=1e-3) ; seed 0 uniquement, différences < 1 point non significatives (val de 2160 images, ≈ ±0,7 point) : BN et dropout ne sont pas distinguables de CNN_1 + aug
+- CNN_augm a été créé sans torch.manual_seed(0) juste avant (CNN_bn et CNN_drop, si) ; CNN_augm s'arrête au plafond de 30 epochs (best epoch 28) : il progressait encore
+- Détails à corriger : aug contient deux RandomHorizontalFlip (probablement un RandomVerticalFlip voulu pour le second) ; le titre de la courbe d'accuracy de CNN_augm utilise val_acc_CNNbase au lieu de val_acc_CNN_augm ; le titre de la matrice de confusion est codé en dur ("CNN_1") ; la numérotation du notebook a deux sections "2." (la seconde devrait être "3.")
